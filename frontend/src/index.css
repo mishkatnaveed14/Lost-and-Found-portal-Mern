@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --cg-bg-canvas: #F4F5F7;
+    --cg-surface: #FFFFFF;
+    --cg-sidebar: #191919;
+    --cg-sidebar-elevated: #262626;
+    --cg-accent: #299D91;
+    --cg-accent-hover: #22857B;
+    --cg-text-primary: #191919;
+    --cg-text-secondary: #525256;
+    --cg-text-muted: #878787;
+    --cg-border: #E8E8E8;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--cg-bg-canvas);
+    color: var(--cg-text-primary);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-data {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbars matching the crisp dashboard theme */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D4D4D8;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A1A1AA;
+}
