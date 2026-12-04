@@ -11,6 +11,32 @@ const CATEGORIES = ['Internet', 'Electricity', 'Water', 'Maintenance', 'Cleanlin
 const PRIORITIES = ['Low', 'Medium', 'High'];
 const STATUSES = ['Submitted', 'In Progress', 'Resolved'];
 
+function buildFallbackTimeline(c) {
+  const entries = [
+    {
+      _id: `legacy-created-${c._id || 'ticket'}`,
+      action: 'CREATED',
+      status: 'Submitted',
+      note: `Ticket submitted (${c.priority || 'Medium'} priority) in ${c.location || 'Main Campus'}.`,
+      actorName: c.submittedBy?.name || 'Member',
+      actorRole: c.submittedBy?.role || 'student',
+      createdAt: c.createdAt,
+    },
+  ];
+  if (c.status && c.status !== 'Submitted') {
+    entries.push({
+      _id: `legacy-status-${c._id || 'ticket'}`,
+      action: 'STATUS_UPDATED',
+      status: c.status,
+      note: c.adminNotes || `Ticket marked as ${c.status}.`,
+      actorName: c.assignedTo?.name || 'Coordinator',
+      actorRole: 'admin',
+      createdAt: c.resolvedAt || c.updatedAt || c.createdAt,
+    });
+  }
+  return entries;
+}
+
 function serializeComplaint(rawComplaint, viewer) {
   const c = typeof rawComplaint.toObject === 'function' ? rawComplaint.toObject() : { ...rawComplaint };
   if (c.attachmentPublicId && c.attachmentPublicId.startsWith('private:')) {
@@ -19,6 +45,9 @@ function serializeComplaint(rawComplaint, viewer) {
       viewerId: viewer?._id?.toString() || '',
       ttlSeconds: 900,
     });
+  }
+  if (!Array.isArray(c.timeline) || c.timeline.length === 0) {
+    c.timeline = buildFallbackTimeline(c);
   }
   return c;
 }
@@ -69,6 +98,17 @@ export async function createComplaint(req, res, next) {
       attachmentPublicId,
       attachmentType,
       submittedBy: req.user._id,
+      timeline: [
+        {
+          action: 'CREATED',
+          status: 'Submitted',
+          note: `Ticket submitted (${priority} priority) in ${location}.`,
+          actor: req.user._id,
+          actorName: req.user.name || 'Member',
+          actorRole: req.user.role || 'student',
+          createdAt: new Date(),
+        },
+      ],
     });
 
     const populated = await Complaint.findById(complaint._id).populate('submittedBy', 'name email role avatarUrl');
@@ -137,15 +177,46 @@ export async function updateComplaintStatus(req, res, next) {
       return res.status(404).json({ message: 'Complaint not found.' });
     }
 
+    const prevStatus = complaint.status;
     const status = assertEnum(req.body.status, STATUSES, 'Status');
-    const adminNotes = assertSafeString(req.body.adminNotes, 'Admin Notes', { maxLength: 1000 });
+    const hasNotesField = req.body.adminNotes !== undefined;
+    const adminNotes = hasNotesField
+      ? assertSafeString(req.body.adminNotes, 'Admin Notes', { maxLength: 1000 })
+      : undefined;
 
     complaint.status = status;
-    if (adminNotes !== undefined) complaint.adminNotes = adminNotes;
+    if (hasNotesField) complaint.adminNotes = adminNotes;
     complaint.assignedTo = req.user._id;
     if (status === 'Resolved') {
-      complaint.resolvedAt = new Date();
+      complaint.resolvedAt = complaint.resolvedAt || new Date();
+    } else {
+      complaint.resolvedAt = null;
     }
+
+    const actionType = prevStatus !== status ? 'STATUS_UPDATED' : 'NOTE_ADDED';
+    const timelineNote =
+      adminNotes && adminNotes.trim()
+        ? adminNotes.trim()
+        : prevStatus !== status
+          ? `Status moved from ${prevStatus} to ${status}.`
+          : 'Coordinator updated ticket notes.';
+
+    if (!Array.isArray(complaint.timeline) || complaint.timeline.length === 0) {
+      complaint.timeline = buildFallbackTimeline({
+        ...complaint.toObject(),
+        status: prevStatus,
+      });
+    }
+    complaint.timeline.push({
+      action: actionType,
+      status,
+      note: timelineNote,
+      actor: req.user._id,
+      actorName: req.user.name || 'Coordinator',
+      actorRole: req.user.role || 'admin',
+      createdAt: new Date(),
+    });
+
     await complaint.save();
 
     if (complaint.submittedBy?._id) {

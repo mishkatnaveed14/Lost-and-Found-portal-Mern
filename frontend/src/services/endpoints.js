@@ -45,11 +45,15 @@ export const lostFoundApi = {
 export const complaintsApi = {
   list: (params) => api.get('/complaints', { params }),
   create: (payload) => api.post('/complaints', payload),
-  updateStatus: (id, status, adminNotes) =>
-    api.patch(`/complaints/${id}/status`, { status, adminNotes }),
+  updateStatus: (id, status, adminNotes) => {
+    const payload = { status };
+    if (adminNotes !== undefined) {
+      payload.adminNotes = adminNotes;
+    }
+    return api.patch(`/complaints/${id}/status`, payload);
+  },
   remove: (id) => api.delete(`/complaints/${id}`),
 };
-
 export const volunteersApi = {
   list: (params) => api.get('/volunteers', { params }),
   register: (payload) => api.post('/volunteers', payload),

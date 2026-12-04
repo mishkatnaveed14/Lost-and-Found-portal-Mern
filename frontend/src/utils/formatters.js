@@ -8,6 +8,17 @@ export function formatDisplayDate(input) {
     year: 'numeric',
   });
 }
+export function formatDateTime(input) {
+  if (!input) return '—';
+  const date = new Date(input);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export function formatShortDayMonth(input) {
   if (!input) return { month: '—', day: '—' };

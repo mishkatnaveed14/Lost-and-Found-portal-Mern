@@ -95,10 +95,49 @@ function mountMemoryPreviewBackend(app, server) {
   const lostFoundItems = [];
   const complaints = [];
   const volunteers = [];
+  const volunteerEvents = [
+    {
+      _id: createId(),
+      title: 'Annual Mass IT Hackathon',
+      organizer: 'Tech Club',
+      location: 'Block B Auditorium',
+      eventDate: new Date(Date.now() + 5 * 86400000).toISOString(),
+      totalSlots: 15,
+      description: 'Assist student teams with check-in, mentoring booths, and stage logistics.',
+    },
+    {
+      _id: createId(),
+      title: 'Campus Safety & Orientation Week',
+      organizer: 'Admin Desk',
+      location: 'Main Gate & Student Plaza',
+      eventDate: new Date(Date.now() + 11 * 86400000).toISOString(),
+      totalSlots: 10,
+      description: 'Guide new students across campus blocks and manage orientation desks.',
+    },
+    {
+      _id: createId(),
+      title: 'Green Campus & Blood Drive',
+      organizer: 'Student Welfare Society',
+      location: 'Sports Complex Courtyard',
+      eventDate: new Date(Date.now() + 18 * 86400000).toISOString(),
+      totalSlots: 20,
+      description: 'Coordinate donor queues and campus tree-planting stations.',
+    },
+  ];
   const notifications = [];
   const messages = [];
   const auditLogs = [];
   const uploadedBlobs = new Map();
+
+  function getMemEventsWithSlots() {
+    return volunteerEvents
+      .map((ev) => {
+        const registeredCount = volunteers.filter((v) => v.event === ev.title && v.status !== 'Declined').length;
+        const remainingSlots = Math.max(0, ev.totalSlots - registeredCount);
+        return { ...ev, registeredCount, remainingSlots, isFull: remainingSlots <= 0 };
+      })
+      .sort((a, b) => new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime());
+  }
 
   function pushMemAudit(actor, action, targetType, targetId, targetLabel, details) {
     auditLogs.unshift({
@@ -1466,15 +1505,43 @@ function mountMemoryPreviewBackend(app, server) {
     return res.json({ message: 'Deleted.' });
   });
 
+  function buildMemComplaintTimeline(c) {
+    const entries = [
+      {
+        _id: `legacy-created-${c._id}`,
+        action: 'CREATED',
+        status: 'Submitted',
+        note: `Ticket submitted (${c.priority || 'Medium'} priority) in ${c.location || 'Main Campus'}.`,
+        actorName: c.submittedBy?.name || 'Member',
+        actorRole: c.submittedBy?.role || 'student',
+        createdAt: c.createdAt,
+      },
+    ];
+    if (c.status && c.status !== 'Submitted') {
+      entries.push({
+        _id: `legacy-status-${c._id}`,
+        action: 'STATUS_UPDATED',
+        status: c.status,
+        note: c.adminNotes || `Ticket marked as ${c.status}.`,
+        actorName: 'Coordinator',
+        actorRole: 'admin',
+        createdAt: c.resolvedAt || c.updatedAt || c.createdAt,
+      });
+    }
+    return entries;
+  }
+
   function serializeMemComplaint(c, viewer) {
     const pubId = String(c.attachmentPublicId || '');
+    const timeline = Array.isArray(c.timeline) && c.timeline.length > 0 ? c.timeline : buildMemComplaintTimeline(c);
     if (pubId.startsWith('private:')) {
       return {
         ...c,
+        timeline,
         attachmentUrl: buildSignedEvidenceUrl({ assetRef: pubId, viewerId: viewer._id, ttlSeconds: 900 }),
       };
     }
-    return c;
+    return { ...c, timeline };
   }
 
   // Complaints
@@ -1515,6 +1582,7 @@ function mountMemoryPreviewBackend(app, server) {
       const attachmentPublicId = assertString(req.body.attachmentPublicId, 'Attachment Public ID', false, 260);
       const attachmentUrl = attachmentPublicId.startsWith('private:') ? '' : sanitizeHttpUrl(req.body.attachmentUrl);
       const attachmentType = req.body.attachmentType === 'pdf' ? 'pdf' : attachmentUrl || attachmentPublicId ? 'image' : 'none';
+      const nowIso = new Date().toISOString();
 
       const complaint = {
         _id: createId(),
@@ -1535,7 +1603,19 @@ function mountMemoryPreviewBackend(app, server) {
           avatarUrl: req.user.avatarUrl,
         },
         adminNotes: '',
-        createdAt: new Date().toISOString(),
+        timeline: [
+          {
+            _id: createId(),
+            action: 'CREATED',
+            status: 'Submitted',
+            note: `Ticket submitted (${priority} priority) in ${location}.`,
+            actor: req.user._id,
+            actorName: req.user.name || 'Member',
+            actorRole: req.user.role || 'student',
+            createdAt: nowIso,
+          },
+        ],
+        createdAt: nowIso,
       };
       complaints.unshift(complaint);
       for (const admin of users.filter((u) => u.role === 'admin' && u._id !== req.user._id)) {
@@ -1551,8 +1631,41 @@ function mountMemoryPreviewBackend(app, server) {
   app.patch('/api/complaints/:id/status', authMiddleware, requireAdmin, (req, res) => {
     const complaint = complaints.find((c) => c._id === req.params.id);
     if (!complaint) return res.status(404).json({ message: 'Complaint not found.' });
-    complaint.status = req.body.status;
-    if (typeof req.body.adminNotes === 'string') complaint.adminNotes = req.body.adminNotes;
+    const nextStatus = req.body.status;
+    if (!['Submitted', 'In Progress', 'Resolved'].includes(nextStatus)) {
+      return res.status(400).json({ message: 'Status must be Submitted, In Progress, or Resolved.' });
+    }
+    const prevStatus = complaint.status;
+    const nowIso = new Date().toISOString();
+    complaint.status = nextStatus;
+    complaint.updatedAt = nowIso;
+    if (nextStatus === 'Resolved') {
+      complaint.resolvedAt = complaint.resolvedAt || nowIso;
+    } else {
+      complaint.resolvedAt = null;
+    }
+    const hasNotes = typeof req.body.adminNotes === 'string';
+    const noteText = hasNotes ? req.body.adminNotes.trim().slice(0, 1000) : '';
+    if (hasNotes) complaint.adminNotes = noteText;
+
+    if (!Array.isArray(complaint.timeline) || complaint.timeline.length === 0) {
+      complaint.timeline = buildMemComplaintTimeline({ ...complaint, status: prevStatus });
+    }
+    complaint.timeline.push({
+      _id: createId(),
+      action: prevStatus !== nextStatus ? 'STATUS_UPDATED' : 'NOTE_ADDED',
+      status: nextStatus,
+      note:
+        noteText ||
+        (prevStatus !== nextStatus
+          ? `Status moved from ${prevStatus} to ${nextStatus}.`
+          : 'Coordinator updated ticket notes.'),
+      actor: req.user._id,
+      actorName: req.user.name || 'Coordinator',
+      actorRole: req.user.role || 'admin',
+      createdAt: nowIso,
+    });
+
     const ownerId = complaint.submittedBy?._id;
     if (ownerId) {
       pushNotification(ownerId, 'Complaint Status Updated', `"${complaint.title}" is now ${complaint.status}.`, 'complaint_status');
@@ -1579,6 +1692,51 @@ function mountMemoryPreviewBackend(app, server) {
   });
 
   // Volunteers
+  app.get('/api/volunteers/events', authMiddleware, (_req, res) => {
+    res.json({ events: getMemEventsWithSlots() });
+  });
+
+  app.post('/api/volunteers/events', authMiddleware, requireStaffOrAdmin, (req, res, next) => {
+    try {
+      const title = assertString(req.body.title, 'Drive Title', true, 140);
+      const organizer = assertString(req.body.organizer, 'Organizer', false, 80) || 'Campus Desk';
+      const location = assertString(req.body.location, 'Location', true, 140);
+      const description = assertString(req.body.description, 'Description', false, 500);
+      const totalSlots = Math.min(Math.max(1, Number(req.body.totalSlots) || 15), 500);
+      const parsedDate = req.body.eventDate ? new Date(req.body.eventDate) : new Date(Date.now() + 7 * 86400000);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ message: 'Please provide a valid event date.' });
+      }
+      if (volunteerEvents.some((ev) => ev.title.toLowerCase() === title.toLowerCase())) {
+        return res.status(409).json({ message: 'A volunteer drive with this title already exists.' });
+      }
+      const ev = {
+        _id: createId(),
+        title,
+        organizer,
+        location,
+        eventDate: parsedDate.toISOString(),
+        totalSlots,
+        description,
+      };
+      volunteerEvents.push(ev);
+      pushMemAudit(req.user, 'VOLUNTEER_DRIVE_CREATED', 'Volunteer', ev._id, title, `Created drive (${totalSlots} slots).`);
+      io.emit('volunteer:updated', { eventId: ev._id });
+      return res.status(201).json({ event: { ...ev, registeredCount: 0, remainingSlots: totalSlots, isFull: false } });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  app.delete('/api/volunteers/events/:id', authMiddleware, requireAdmin, (req, res) => {
+    const idx = volunteerEvents.findIndex((ev) => ev._id === req.params.id);
+    if (idx === -1) return res.status(404).json({ message: 'Volunteer drive not found.' });
+    const [removed] = volunteerEvents.splice(idx, 1);
+    pushMemAudit(req.user, 'VOLUNTEER_DRIVE_DELETED', 'Volunteer', req.params.id, removed.title, 'Drive deleted.');
+    io.emit('volunteer:updated', { eventId: req.params.id });
+    return res.json({ message: 'Volunteer drive removed.' });
+  });
+
   app.get('/api/volunteers', authMiddleware, (req, res) => {
     let result = req.user.role === 'admin'
       ? [...volunteers]
@@ -1606,6 +1764,13 @@ function mountMemoryPreviewBackend(app, server) {
 
       if (volunteers.some((v) => v.user?._id === req.user._id && v.event === event)) {
         return res.status(409).json({ message: `You are already registered for "${event}".` });
+      }
+      const drive = volunteerEvents.find((ev) => ev.title === event);
+      if (drive) {
+        const taken = volunteers.filter((v) => v.event === event && v.status !== 'Declined').length;
+        if (taken >= drive.totalSlots) {
+          return res.status(409).json({ message: `All volunteer slots for "${event}" are filled.` });
+        }
       }
       const vol = {
         _id: createId(),
@@ -1798,6 +1963,20 @@ function mountMemoryPreviewBackend(app, server) {
       })),
     ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+    const resolvedComplaintList = myComplaints.filter((c) => c.status === 'Resolved');
+    const SLA_TARGET_HOURS = 48;
+    const durations = resolvedComplaintList.map((c) => {
+      const startMs = new Date(String(c.createdAt)).getTime();
+      const endMs = new Date(String(c.resolvedAt || c.updatedAt || c.createdAt)).getTime();
+      return Math.max(0.1, (endMs - startMs) / 3600000);
+    });
+    const avgResolutionHours = durations.length
+      ? Number((durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1))
+      : null;
+    const slaComplianceRate = durations.length
+      ? Math.round((durations.filter((h) => h <= SLA_TARGET_HOURS).length / durations.length) * 100)
+      : null;
+
     res.json({
       stats: {
         totalLostFound: lostFoundItems.length,
@@ -1806,11 +1985,15 @@ function mountMemoryPreviewBackend(app, server) {
         totalComplaints: myComplaints.length,
         submittedComplaints: myComplaints.filter((c) => c.status === 'Submitted').length,
         inProgressComplaints: myComplaints.filter((c) => c.status === 'In Progress').length,
-        resolvedComplaints: myComplaints.filter((c) => c.status === 'Resolved').length,
+        resolvedComplaints: resolvedComplaintList.length,
         totalVolunteers: myVolunteers.length,
         approvedVolunteers: myVolunteers.filter((v) => v.status === 'Approved' || v.status === 'Completed').length,
+        avgResolutionHours,
+        slaTargetHours: SLA_TARGET_HOURS,
+        slaComplianceRate,
       },
       featuredItems: lostFoundItems.slice(0, 4).map((i) => serializeMemLostFound(i, req.user)),
+      upcomingEvents: getMemEventsWithSlots().slice(0, 4),
       weeklySeries,
       categoryBreakdown,
       unifiedRecords,

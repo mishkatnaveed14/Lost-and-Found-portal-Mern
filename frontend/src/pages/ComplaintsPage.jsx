@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Download, FileText, MapPin, Plus, Trash2 } from 'lucide-react';
+import { Columns3, Download, FileText, List, MapPin, Plus, Trash2 } from 'lucide-react';
 import { complaintsApi } from '../services/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -9,6 +9,8 @@ import { usePageEntrance } from '../hooks/useGsapAnimation';
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { FileUploadField } from '../components/FileUploadField';
+import { ComplaintKanbanBoard } from '../components/ComplaintKanbanBoard';
+import { ComplaintTimeline } from '../components/ComplaintTimeline';
 import { formatDisplayDate, isSafeHttpUrl } from '../utils/formatters';
 import { exportToCsv } from '../utils/csvExport';
 
@@ -22,6 +24,9 @@ export const ComplaintsPage = () => {
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('All');
+  const [viewMode, setViewMode] = useState('table');
+  const [updatingId, setUpdatingId] = useState('');
+  const [boardError, setBoardError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -44,7 +49,9 @@ export const ComplaintsPage = () => {
   const loadComplaints = useCallback(async () => {
     try {
       const params = {};
-      if (statusFilter !== 'All') params.status = statusFilter;
+      if (viewMode === 'table' && statusFilter !== 'All') {
+        params.status = statusFilter;
+      }
       if (searchQuery.trim()) params.search = searchQuery.trim();
       const { data } = await complaintsApi.list(params);
       setComplaints(data.complaints);
@@ -53,11 +60,18 @@ export const ComplaintsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, searchQuery]);
+  }, [statusFilter, searchQuery, viewMode]);
 
   useEffect(() => {
     loadComplaints();
   }, [loadComplaints, lastDomainEvent]);
+
+  function openComplaintDetail(complaint) {
+    setSelectedComplaint(complaint);
+    setNextStatus(complaint.status);
+    setAdminNotes(complaint.adminNotes || '');
+    setError('');
+  }
 
   async function handleCreate(e) {
     e.preventDefault();
@@ -93,8 +107,8 @@ export const ComplaintsPage = () => {
     setError('');
     setSubmitting(true);
     try {
-      await complaintsApi.updateStatus(selectedComplaint._id, nextStatus, adminNotes);
-      setSelectedComplaint(null);
+      const { data } = await complaintsApi.updateStatus(selectedComplaint._id, nextStatus, adminNotes);
+      setSelectedComplaint(data.complaint);
       loadComplaints();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -103,12 +117,39 @@ export const ComplaintsPage = () => {
     }
   }
 
+  async function handleQuickStatusMove(ticket, targetStatus) {
+    if (user?.role !== 'admin' || ticket.status === targetStatus) return;
+    setBoardError('');
+    setUpdatingId(ticket._id);
+    const previousComplaints = complaints;
+    setComplaints((prev) =>
+      prev.map((item) => (item._id === ticket._id ? { ...item, status: targetStatus } : item))
+    );
+    try {
+      const { data } = await complaintsApi.updateStatus(ticket._id, targetStatus);
+      setComplaints((prev) =>
+        prev.map((item) => (item._id === ticket._id ? data.complaint : item))
+      );
+      if (selectedComplaint?._id === ticket._id) {
+        setSelectedComplaint(data.complaint);
+      }
+    } catch (err) {
+      setComplaints(previousComplaints);
+      setBoardError(extractErrorMessage(err));
+    } finally {
+      setUpdatingId('');
+    }
+  }
+
   async function handleDelete(id) {
     try {
       await complaintsApi.remove(id);
       setComplaints((prev) => prev.filter((c) => c._id !== id));
+      if (selectedComplaint?._id === id) {
+        setSelectedComplaint(null);
+      }
     } catch (err) {
-      setError(extractErrorMessage(err));
+      setBoardError(extractErrorMessage(err));
     }
   }
 
@@ -160,7 +201,7 @@ export const ComplaintsPage = () => {
         </div>
       </div>
 
-      {/* Filter bar */}
+      {/* Filter bar & View Switcher */}
       <div className="bg-white rounded-xl border border-[#E8E8E8] overflow-hidden">
         <div className="px-6 py-4 border-b border-[#F4F5F7] flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-6">
@@ -179,10 +220,49 @@ export const ComplaintsPage = () => {
               </button>
             ))}
           </div>
-          <span className="text-xs text-[#878787] tabular-nums">
-            {complaints.length} {complaints.length === 1 ? 'ticket' : 'tickets'}
-          </span>
+
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-[#878787] tabular-nums">
+              {complaints.length} {complaints.length === 1 ? 'ticket' : 'tickets'}
+            </span>
+            <div
+              role="group"
+              aria-label="Complaints view mode"
+              className="inline-flex items-center rounded-lg border border-[#E8E8E8] bg-[#F4F5F7] p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white text-[#191919] shadow-2xs'
+                    : 'text-[#878787] hover:text-[#191919]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Table</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'kanban'
+                    ? 'bg-white text-[#191919] shadow-2xs'
+                    : 'text-[#878787] hover:text-[#191919]'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span>Kanban</span>
+              </button>
+            </div>
+          </div>
         </div>
+
+        {boardError && (
+          <div className="mx-6 mt-4 p-3 rounded-lg bg-[#DC2626]/8 border border-[#DC2626]/20 text-xs font-medium text-[#DC2626]">
+            {boardError}
+          </div>
+        )}
 
         {loading ? (
           <div className="p-8 space-y-3">
@@ -197,6 +277,16 @@ export const ComplaintsPage = () => {
               Submit a facility or IT complaint to notify the campus maintenance team.
             </p>
           </div>
+        ) : viewMode === 'kanban' ? (
+          <ComplaintKanbanBoard
+            complaints={complaints}
+            currentUser={user}
+            highlightedStatus={statusFilter}
+            updatingId={updatingId}
+            onSelectComplaint={openComplaintDetail}
+            onMoveStatus={handleQuickStatusMove}
+            onDeleteComplaint={handleDelete}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -252,11 +342,7 @@ export const ComplaintsPage = () => {
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedComplaint(c);
-                              setNextStatus(c.status);
-                              setAdminNotes(c.adminNotes || '');
-                            }}
+                            onClick={() => openComplaintDetail(c)}
                             className="px-3 py-1.5 rounded-md border border-[#E8E8E8] hover:border-[#299D91] text-xs font-semibold text-[#191919] cursor-pointer"
                           >
                             {user?.role === 'admin' ? 'Manage' : 'Details'}
@@ -434,8 +520,15 @@ export const ComplaintsPage = () => {
                 </a>
               )}
 
+            <ComplaintTimeline complaint={selectedComplaint} />
+
             {user?.role === 'admin' ? (
               <form onSubmit={handleAdminUpdate} className="space-y-3 pt-3 border-t border-[#E8E8E8]">
+                {error && (
+                  <div className="p-2.5 rounded-lg bg-[#DC2626]/8 border border-[#DC2626]/20 text-xs font-medium text-[#DC2626]">
+                    {error}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-[#191919] mb-1.5">
                     Update Status
@@ -482,7 +575,7 @@ export const ComplaintsPage = () => {
             ) : (
               selectedComplaint.adminNotes && (
                 <div className="p-3 rounded-lg border border-[#299D91]/25 bg-[#299D91]/[0.04]">
-                  <p className="text-xs font-bold text-[#1E7E74]">Coordinator Note</p>
+                  <p className="text-xs font-bold text-[#1E7E74]">Latest Coordinator Note</p>
                   <p className="text-xs text-[#525256] mt-1">{selectedComplaint.adminNotes}</p>
                 </div>
               )
