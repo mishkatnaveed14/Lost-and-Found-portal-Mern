@@ -63,7 +63,7 @@ export const StatGaugeCard = ({
               strokeLinecap="round"
             />
             <path
-              d="M 10 62 A 50 50 0 0 1 110 62"
+                d="M 10 62 A 50 50 0 0 1 110 62"
               fill="none"
               stroke="#299D91"
               strokeWidth="10"

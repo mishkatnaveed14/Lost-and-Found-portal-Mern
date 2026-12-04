@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --cg-bg-canvas: #F4F5F7;
@@ -14,11 +16,96 @@
     --cg-border: #E8E8E8;
   }
 
+  .dark {
+    --cg-bg-canvas: #0B1120;
+    --cg-surface: #131C2E;
+    --cg-surface-elevated: #1A253B;
+    --cg-text-primary: #F1F5F9;
+    --cg-text-secondary: #CBD5E1;
+    --cg-text-muted: #94A3B8;
+    --cg-border: #24324A;
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--cg-bg-canvas);
     color: var(--cg-text-primary);
+    transition: background-color 150ms ease, color 150ms ease;
   }
+}
+
+/* Global Dark Mode surface, typography, and border adaptation */
+html.dark .bg-white {
+  background-color: #131C2E;
+}
+
+html.dark .bg-\[\#F4F5F7\] {
+  background-color: #0B1120;
+}
+
+html.dark .bg-\[\#F9FAFB\] {
+  background-color: #0F172A;
+}
+
+html.dark .bg-\[\#E8E8E8\] {
+  background-color: #273449;
+}
+
+html.dark .hover\:bg-\[\#F4F5F7\]:hover,
+html.dark .hover\:bg-\[\#F4F5F7\]\/60:hover {
+  background-color: #1A253B;
+}
+
+html.dark .hover\:bg-\[\#E8E8E8\]:hover {
+  background-color: #273449;
+}
+
+html.dark .text-\[\#191919\] {
+  color: #F1F5F9;
+}
+
+html.dark .text-\[\#525256\] {
+  color: #CBD5E1;
+}
+
+html.dark .text-\[\#878787\],
+html.dark .text-\[\#9F9F9F\] {
+  color: #94A3B8;
+}
+
+html.dark .hover\:text-\[\#191919\]:hover {
+  color: #F8FAFC;
+}
+
+html.dark .fill-\[\#191919\] {
+  fill: #F1F5F9;
+}
+
+html.dark .border-\[\#E8E8E8\],
+html.dark .border-\[\#F4F5F7\],
+html.dark .border-\[\#D0D5DD\] {
+  border-color: #24324A;
+}
+
+html.dark .divide-\[\#F4F5F7\] > :not(:last-child) {
+  border-color: #1E293B;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0F172A;
+  color: #F1F5F9;
+  border-color: #2D3D59;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748B;
+}
+
+html.dark .command-palette-input {
+  background-color: transparent;
 }
 
 .tabular-nums {
@@ -45,6 +132,14 @@
   border-radius: 9999px;
 }
 
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
 ::-webkit-scrollbar-thumb:hover {
   background: #A1A1AA;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }

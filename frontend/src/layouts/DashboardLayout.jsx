@@ -3,29 +3,36 @@ import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ChevronsRight,
+  Command,
   Handshake,
   LayoutGrid,
   LogOut,
   Menu,
   MessageSquare,
+  Moon,
   MoreVertical,
   Search,
   Settings,
   ShieldCheck,
+  Sun,
   X,
 } from 'lucide-react';
 import { LogoMark } from '../assets/LogoMark';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
+import { useTheme } from '../context/ThemeContext';
 import { NotificationCenter } from '../components/NotificationCenter';
+import { CommandPalette } from '../components/CommandPalette';
 import { formatDisplayDate, getInitials, isSafeHttpUrl } from '../utils/formatters';
 
 export const DashboardLayout = () => {
   const { user, logout } = useAuth();
   const { connected } = useSocket();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const searchQuery = searchParams.get('q') || '';
   const firstName = user?.name?.split(' ')[0] || 'Member';
@@ -145,7 +152,7 @@ export const DashboardLayout = () => {
   return (
     <div className="min-h-screen flex bg-[#F4F5F7]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">
+      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen dark:border-r dark:border-[#24324A]">
         {sidebarContent}
       </aside>
 
@@ -185,10 +192,34 @@ export const DashboardLayout = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex items-center gap-2 sm:gap-2.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Open command palette"
+                title="Quick Command Palette (Ctrl/Cmd + K)"
+                className="inline-flex items-center gap-2 h-10 px-3 rounded-lg border border-[#E8E8E8] bg-white hover:border-[#299D91] text-xs font-medium text-[#525256] transition-colors cursor-pointer"
+              >
+                <Command className="w-3.5 h-3.5 text-[#299D91]" />
+                <span className="hidden md:inline">Quick Jump</span>
+                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-[#F4F5F7] border border-[#E8E8E8] text-[10px] font-semibold text-[#878787]">
+                  ⌘K
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="w-10 h-10 rounded-lg border border-[#E8E8E8] bg-white hover:border-[#299D91] flex items-center justify-center text-[#525256] hover:text-[#191919] transition-colors cursor-pointer"
+              >
+                {isDark ? <Sun className="w-4 h-4 text-[#F59E0B]" /> : <Moon className="w-4 h-4" />}
+              </button>
+
               <NotificationCenter />
 
-              <div className="relative w-44 sm:w-64">
+              <div className="relative w-40 sm:w-56">
                 <input
                   type="search"
                   value={searchQuery}
@@ -209,6 +240,8 @@ export const DashboardLayout = () => {
           </div>
         </main>
       </div>
+
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
     </div>
   );
 };
