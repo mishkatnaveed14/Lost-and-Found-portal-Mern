@@ -57,7 +57,7 @@ export const LoginPage = () => {
         return;
       }
       if (result.user) {
-        navigate(result.user.role === 'admin' ? '/admin' : '/overview');
+        navigate(result.user.role === 'admin' ? '/admin' : '/overview', { replace: true });
       }
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -81,7 +81,7 @@ export const LoginPage = () => {
     setSubmitting(true);
     try {
       const verifiedUser = await verifyEmailOtp(pendingEmail, otp.trim());
-      navigate(verifiedUser.role === 'admin' ? '/admin' : '/overview');
+      navigate(verifiedUser.role === 'admin' ? '/admin' : '/overview', { replace: true });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -96,7 +96,7 @@ export const LoginPage = () => {
     setSubmitting(true);
     try {
       const adminUser = await verifyAdminTwoFactor(twoFactorChallenge.challengeToken, twoFactorCode.trim());
-      navigate(adminUser.role === 'admin' ? '/admin' : '/overview');
+      navigate(adminUser.role === 'admin' ? '/admin' : '/overview', { replace: true });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {

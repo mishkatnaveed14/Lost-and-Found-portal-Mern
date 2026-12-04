@@ -31,6 +31,7 @@ export const AdminPanelPage = () => {
   const [actionFeedback, setActionFeedback] = useState('');
 
   const loadAll = useCallback(async () => {
+    if (currentUser?.role !== 'admin') return;
     try {
       const [cRes, lfRes, vRes, uRes, auditRes] = await Promise.all([
         complaintsApi.list(),
@@ -115,6 +116,10 @@ export const AdminPanelPage = () => {
     } catch (err) {
       setActionError(extractErrorMessage(err));
     }
+  }
+
+  if (currentUser?.role !== 'admin') {
+    return null;
   }
 
   return (

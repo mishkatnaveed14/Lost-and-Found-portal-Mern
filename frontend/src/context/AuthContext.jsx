@@ -52,7 +52,20 @@ export const AuthProvider = ({ children }) => {
     refreshUser();
   }, [refreshUser]);
 
+  useEffect(() => {
+    function handlePageShow(event) {
+      if (event.persisted) {
+        void refreshUser();
+      }
+    }
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, [refreshUser]);
+
   const login = useCallback(async (email, password) => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
     const { data } = await authApi.login({ email, password });
     if ('requiresTwoFactor' in data && data.requiresTwoFactor) {
       return { twoFactorChallenge: data };
@@ -77,6 +90,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const verifyEmailOtp = useCallback(async (email, otp) => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
     const { data } = await authApi.verifyEmail({ email, otp });
     setAuthToken(data.token);
     setToken(data.token);
@@ -85,6 +101,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const setupAdmin = useCallback(async (payload) => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
     const { data } = await authApi.setupAdmin(payload);
     setAuthToken(data.token);
     setToken(data.token);
