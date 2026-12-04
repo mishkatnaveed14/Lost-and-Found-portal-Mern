@@ -10,7 +10,9 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig({
   root: __dirname,
-  publicDir: path.resolve(__dirname, '../public'),
+  publicDir: fs.existsSync(path.resolve(__dirname, '../public/assets'))
+    ? path.resolve(__dirname, '../public')
+    : path.resolve(__dirname, 'public'),
   plugins: [
     react(),
     tailwindcss(),
